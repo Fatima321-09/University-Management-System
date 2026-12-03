@@ -1,7 +1,35 @@
 import axios from 'axios';
 
-// All API calls go to our Express backend
-const API = axios.create({ baseURL: 'http://localhost:5000/api' });
+const API = axios.create({
+  baseURL: process.env.REACT_APP_API_URL || 'http://localhost:5000/api',
+});
+
+const tokenKey = 'unimanager.token';
+export const authChangeEvent = 'unimanager:auth-change';
+export const getToken = () => localStorage.getItem(tokenKey);
+
+export function setToken(token) {
+  if (token) localStorage.setItem(tokenKey, token);
+  else localStorage.removeItem(tokenKey);
+  window.dispatchEvent(new Event(authChangeEvent));
+}
+
+API.interceptors.request.use(config => {
+  const token = getToken();
+  if (token) config.headers.set('Authorization', `Bearer ${token}`);
+  return config;
+});
+
+API.interceptors.response.use(response => response, error => {
+  const token = getToken();
+  if (error.response?.status === 401 && error.config?.url !== '/auth/login' &&
+      token && error.config?.headers?.get('Authorization') === `Bearer ${token}`) {
+    setToken(null);
+  }
+  return Promise.reject(error);
+});
+
+export const login = credentials => API.post('/auth/login', credentials);
 
 // ── Students ──────────────────────────────────────────────────────────────────
 export const getStudents     = ()         => API.get('/students');

@@ -1,3 +1,6 @@
+import { useFeedback } from '../Feedback';
+import { Link } from 'react-router-dom';
+import DashboardIcon from '../DashboardIcon';
 import { useState, useEffect } from 'react';
 import {
   getStudents, createStudent, updateStudent, deleteStudent, getDepartments
@@ -9,12 +12,15 @@ const EMPTY_FORM = {
   department: '',
 };
 
-export default function StudentManagement() {
+export default function StudentManagement({ courseCount }) {
   const [students,    setStudents]    = useState([]);
   const [departments, setDepartments] = useState([]);
   const [form,        setForm]        = useState(EMPTY_FORM);
   const [editId,      setEditId]      = useState(null);
-  const [message,     setMessage]     = useState('');
+  const { showToast, confirmAction } = useFeedback();
+  const [search, setSearch] = useState('');
+  const [departmentFilter, setDepartmentFilter] = useState('');
+  const [semesterFilter, setSemesterFilter] = useState('');
   const [loading,     setLoading]     = useState(false);
 
   // ── Fetch data on mount ───────────────────────────────────────────────────
@@ -27,17 +33,15 @@ export default function StudentManagement() {
     try {
       const res = await getStudents();
       setStudents(res.data.data);
-    } catch (err) { showMsg('Error fetching students'); }
+    } catch (err) { showToast('Error fetching students'); }
   };
 
   const fetchDepartments = async () => {
     try {
       const res = await getDepartments();
       setDepartments(res.data.data);
-    } catch (err) { showMsg('Error fetching departments'); }
+    } catch (err) { showToast('Error fetching departments'); }
   };
-
-  const showMsg = (msg) => { setMessage(msg); setTimeout(() => setMessage(''), 3000); };
 
   // ── Handle nested form fields (address.city etc.) ─────────────────────────
   const handleChange = (e) => {
@@ -57,16 +61,16 @@ export default function StudentManagement() {
     try {
       if (editId) {
         await updateStudent(editId, form);
-        showMsg('✅ Student updated successfully!');
+        showToast('Student updated successfully!');
       } else {
         await createStudent(form);
-        showMsg('✅ Student added successfully!');
+        showToast('Student added successfully!');
       }
       setForm(EMPTY_FORM);
       setEditId(null);
       fetchStudents();
     } catch (err) {
-      showMsg('❌ ' + (err.response?.data?.message || 'Error saving student'));
+      showToast(err.response?.data?.message || 'Error saving student');
     }
     setLoading(false);
   };
@@ -86,42 +90,62 @@ export default function StudentManagement() {
 
   // ── Delete ────────────────────────────────────────────────────────────────
   const handleDelete = async (id) => {
-    if (!window.confirm('Delete this student?')) return;
     try {
       await deleteStudent(id);
-      showMsg('🗑️ Student deleted');
+      showToast('Student deleted');
       fetchStudents();
-    } catch (err) { showMsg('❌ Error deleting student'); }
+    } catch (err) { showToast('Error deleting student'); }
   };
+
+  const query = search.trim().toLowerCase();
+  const visibleStudents = students.filter(student =>
+    (student.name.toLowerCase().includes(query) || student.rollNumber.toLowerCase().includes(query)) &&
+    (!departmentFilter || student.department?._id === departmentFilter) &&
+    (!semesterFilter || String(student.semester) === semesterFilter)
+  );
 
   return (
     <div className="page">
-      <h2>👨‍🎓 Student Management</h2>
-      {message && <div className="alert">{message}</div>}
+      <h1>Student Management</h1>
+      <dl className="stats-row" aria-label="University totals">
+        {[
+          { label: 'Total Students', icon: 'students', count: students.length },
+          { label: 'Total Departments', icon: 'departments', count: departments.length },
+          { label: 'Total Courses', icon: 'courses', count: courseCount },
+        ].map(({ label, icon, count }) => (
+          <div className="stat-card" key={icon}>
+            <span className="stat-icon"><DashboardIcon name={icon} /></span>
+            <div className="stat-text">
+              <dt>{label}</dt>
+              <dd>{count ?? <Link to="/courses">View courses</Link>}</dd>
+            </div>
+          </div>
+        ))}
+      </dl>
 
       {/* ── FORM ─────────────────────────────────────────────────────── */}
       <div className="card">
-        <h3>{editId ? '✏️ Update Student' : '➕ Add New Student'}</h3>
+        <h2>{editId ? 'Update Student' : 'Add New Student'}</h2>
         <form onSubmit={handleSubmit}>
           <div className="form-grid">
             <div className="form-group">
-              <label>Full Name *</label>
-              <input name="name" value={form.name} onChange={handleChange} required placeholder="e.g. Ali Hassan" />
+              <label htmlFor="full-name">Full Name *</label>
+              <input id="full-name" name="name" value={form.name} onChange={handleChange} required placeholder="e.g. Ali Hassan" />
             </div>
             <div className="form-group">
-              <label>Roll Number *</label>
-              <input name="rollNumber" value={form.rollNumber} onChange={handleChange} required placeholder="e.g. CS-2021-001" />
+              <label htmlFor="roll-number">Roll Number *</label>
+              <input id="roll-number" name="rollNumber" value={form.rollNumber} onChange={handleChange} required placeholder="e.g. CS-2021-001" />
             </div>
             <div className="form-group">
-              <label>Semester *</label>
-              <select name="semester" value={form.semester} onChange={handleChange} required>
+              <label htmlFor="semester">Semester *</label>
+              <select id="semester" name="semester" value={form.semester} onChange={handleChange} required>
                 <option value="">Select Semester</option>
                 {[1,2,3,4,5,6,7,8].map(s => <option key={s} value={s}>Semester {s}</option>)}
               </select>
             </div>
             <div className="form-group">
-              <label>Department</label>
-              <select name="department" value={form.department} onChange={handleChange}>
+              <label htmlFor="department">Department</label>
+              <select id="department" name="department" value={form.department} onChange={handleChange}>
                 <option value="">-- No Department --</option>
                 {departments.map(d => <option key={d._id} value={d._id}>{d.departmentName}</option>)}
               </select>
@@ -129,23 +153,23 @@ export default function StudentManagement() {
           </div>
 
           {/* Embedded Address */}
-          <div className="section-label">📍 Address (Embedded in Student Document)</div>
+          <div className="section-label">Address</div>
           <div className="form-grid">
             <div className="form-group">
-              <label>Street *</label>
-              <input name="address.street" value={form.address.street} onChange={handleChange} required placeholder="e.g. 123 Main Street" />
+              <label htmlFor="street">Street *</label>
+              <input id="street" name="address.street" value={form.address.street} onChange={handleChange} required placeholder="e.g. 123 Main Street" />
             </div>
             <div className="form-group">
-              <label>City *</label>
-              <input name="address.city" value={form.address.city} onChange={handleChange} required placeholder="e.g. Lahore" />
+              <label htmlFor="city">City *</label>
+              <input id="city" name="address.city" value={form.address.city} onChange={handleChange} required placeholder="e.g. Lahore" />
             </div>
             <div className="form-group">
-              <label>State *</label>
-              <input name="address.state" value={form.address.state} onChange={handleChange} required placeholder="e.g. Punjab" />
+              <label htmlFor="state">State *</label>
+              <input id="state" name="address.state" value={form.address.state} onChange={handleChange} required placeholder="e.g. Punjab" />
             </div>
             <div className="form-group">
-              <label>Zip Code *</label>
-              <input name="address.zipCode" value={form.address.zipCode} onChange={handleChange} required placeholder="e.g. 54000" />
+              <label htmlFor="zip-code">Zip Code *</label>
+              <input id="zip-code" name="address.zipCode" value={form.address.zipCode} onChange={handleChange} required placeholder="e.g. 54000" />
             </div>
           </div>
 
@@ -163,8 +187,33 @@ export default function StudentManagement() {
       </div>
 
       {/* ── TABLE ────────────────────────────────────────────────────── */}
-      <div className="card">
-        <h3>📋 All Students ({students.length})</h3>
+      <div className="card table-card">
+        <h2>All Students ({visibleStudents.length})</h2>
+        <div className="form-grid student-filters">
+          <div className="form-group">
+            <label htmlFor="student-search">Search students</label>
+            <input id="student-search" type="search" placeholder="Name or roll number"
+              value={search} onChange={event => setSearch(event.target.value)} />
+          </div>
+          <div className="form-group">
+            <label htmlFor="department-filter">Department</label>
+            <select id="department-filter" value={departmentFilter} onChange={event => setDepartmentFilter(event.target.value)}>
+              <option value="">All departments</option>
+              {departments.map(department => (
+                <option key={department._id} value={department._id}>{department.departmentName}</option>
+              ))}
+            </select>
+          </div>
+          <div className="form-group">
+            <label htmlFor="semester-filter">Semester</label>
+            <select id="semester-filter" value={semesterFilter} onChange={event => setSemesterFilter(event.target.value)}>
+              <option value="">All semesters</option>
+              {[1, 2, 3, 4, 5, 6, 7, 8].map(semester => (
+                <option key={semester} value={semester}>Semester {semester}</option>
+              ))}
+            </select>
+          </div>
+        </div>
         <div className="table-wrap">
           <table>
             <thead>
@@ -174,9 +223,9 @@ export default function StudentManagement() {
               </tr>
             </thead>
             <tbody>
-              {students.length === 0 ? (
-                <tr><td colSpan="6" className="empty">No students found. Add one above!</td></tr>
-              ) : students.map(s => (
+              {visibleStudents.length === 0 ? (
+                <tr><td colSpan="6" className="empty">{students.length ? 'No students match these filters.' : 'No students found. Add one above!'}</td></tr>
+              ) : visibleStudents.map(s => (
                 <tr key={s._id}>
                   <td>{s.name}</td>
                   <td><code>{s.rollNumber}</code></td>
@@ -185,7 +234,9 @@ export default function StudentManagement() {
                   <td>{s.address?.city}</td>
                   <td>
                     <button className="btn-edit"   onClick={() => handleEdit(s)}>Edit</button>
-                    <button className="btn-delete" onClick={() => handleDelete(s._id)}>Delete</button>
+                    <button className="btn-delete" onClick={() => confirmAction({
+                      title: 'Delete this student?', label: 'Delete student', run: () => handleDelete(s._id),
+                    })}>Delete</button>
                   </td>
                 </tr>
               ))}

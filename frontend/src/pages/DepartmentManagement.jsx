@@ -1,3 +1,4 @@
+import { useFeedback } from '../Feedback';
 import { useState, useEffect } from 'react';
 import {
   getDepartments, createDepartment, updateDepartment, deleteDepartment, getStudentsByDept
@@ -8,7 +9,7 @@ export default function DepartmentManagement() {
   const [deptStudents,  setDeptStudents]  = useState([]);
   const [form,          setForm]          = useState({ departmentName: '' });
   const [editId,        setEditId]        = useState(null);
-  const [message,       setMessage]       = useState('');
+  const { showToast, confirmAction } = useFeedback();
   const [showLookup,    setShowLookup]    = useState(false);
 
   useEffect(() => { fetchDepartments(); }, []);
@@ -17,35 +18,32 @@ export default function DepartmentManagement() {
     try {
       const res = await getDepartments();
       setDepartments(res.data.data);
-    } catch (err) { showMsg('Error fetching departments'); }
+    } catch (err) { showToast('Error fetching departments'); }
   };
-
-  const showMsg = (msg) => { setMessage(msg); setTimeout(() => setMessage(''), 3000); };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     try {
       if (editId) {
         await updateDepartment(editId, form);
-        showMsg('✅ Department updated!');
+        showToast('Department updated!');
       } else {
         await createDepartment(form);
-        showMsg('✅ Department added!');
+        showToast('Department added!');
       }
       setForm({ departmentName: '' });
       setEditId(null);
       fetchDepartments();
     } catch (err) {
-      showMsg('❌ ' + (err.response?.data?.message || 'Error'));
+      showToast(err.response?.data?.message || 'Error');
     }
   };
 
   const handleEdit = (dept) => { setEditId(dept._id); setForm({ departmentName: dept.departmentName }); };
 
   const handleDelete = async (id) => {
-    if (!window.confirm('Delete department?')) return;
-    try { await deleteDepartment(id); showMsg('🗑️ Deleted'); fetchDepartments(); }
-    catch (err) { showMsg('❌ Error'); }
+    try { await deleteDepartment(id); showToast('Department deleted'); fetchDepartments(); }
+    catch (err) { showToast(err.response?.data?.message || 'Error deleting department'); }
   };
 
   // $lookup aggregation demo
@@ -54,20 +52,19 @@ export default function DepartmentManagement() {
       const res = await getStudentsByDept();
       setDeptStudents(res.data.data);
       setShowLookup(true);
-    } catch (err) { showMsg('❌ Error running $lookup'); }
+    } catch (err) { showToast('Error loading students by department'); }
   };
 
   return (
     <div className="page">
-      <h2>🏛️ Department Management</h2>
-      {message && <div className="alert">{message}</div>}
+      <h1>Department Management</h1>
 
       <div className="card">
-        <h3>{editId ? '✏️ Edit Department' : '➕ Add Department'}</h3>
+        <h2>{editId ? 'Edit Department' : 'Add Department'}</h2>
         <form onSubmit={handleSubmit}>
           <div className="form-group">
-            <label>Department Name *</label>
-            <input
+            <label htmlFor="department-name">Department Name *</label>
+            <input id="department-name"
               value={form.departmentName}
               onChange={e => setForm({ departmentName: e.target.value })}
               required
@@ -81,8 +78,8 @@ export default function DepartmentManagement() {
         </form>
       </div>
 
-      <div className="card">
-        <h3>📋 All Departments</h3>
+      <div className="card table-card">
+        <h2>All Departments</h2>
         <div className="table-wrap">
           <table>
             <thead><tr><th>#</th><th>Department Name</th><th>Actions</th></tr></thead>
@@ -95,7 +92,9 @@ export default function DepartmentManagement() {
                     <td>{d.departmentName}</td>
                     <td>
                       <button className="btn-edit"   onClick={() => handleEdit(d)}>Edit</button>
-                      <button className="btn-delete" onClick={() => handleDelete(d._id)}>Delete</button>
+                      <button className="btn-delete" onClick={() => confirmAction({
+                        title: 'Delete this department?', label: 'Delete department', run: () => handleDelete(d._id),
+                      })}>Delete</button>
                     </td>
                   </tr>
                 ))}
@@ -106,13 +105,12 @@ export default function DepartmentManagement() {
 
       {/* $lookup demonstration */}
       <div className="card">
-        <h3>🔗 Students by Department <span className="badge">$lookup / populate()</span></h3>
-        <p className="hint">This uses MongoDB's <strong>$lookup aggregation</strong> (like SQL JOIN) to display students under their department.</p>
-        <button className="btn-primary" onClick={handleLookup}>Run $lookup Query</button>
+        <h2>Students by Department</h2>
+        <button className="btn-primary" onClick={handleLookup}>View Students by Department</button>
 
         {showLookup && deptStudents.map(dept => (
           <div key={dept._id} className="dept-block">
-            <h4>🏛️ {dept.departmentName} <span className="badge">{dept.studentCount} student(s)</span></h4>
+            <h3>{dept.departmentName} <span className="badge">{dept.studentCount} student(s)</span></h3>
             {dept.students.length === 0
               ? <p className="hint">No students assigned yet</p>
               : <ul>
